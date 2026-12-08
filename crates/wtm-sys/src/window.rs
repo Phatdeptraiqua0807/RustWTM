@@ -459,10 +459,18 @@ fn hwnd(raw: isize) -> HWND {
 }
 
 /// Shows the window (restored if minimized or hidden), keeps it above other
-/// windows and tries to give it the focus. Windows may refuse the focus to a
-/// background process; the window then still appears on top and flashes in
-/// the taskbar. Returns whether it got the focus.
+/// windows and tries to give it the focus. A window left on a monitor that
+/// has since been disconnected is first moved onto the primary monitor.
+/// Windows may refuse the focus to a background process; the window then
+/// still appears on top and flashes in the taskbar. Returns whether it got
+/// the focus.
 pub fn bring_to_front(raw: isize) -> bool {
+    onto_a_monitor(raw);
+    raise(raw)
+}
+
+/// `bring_to_front` without the move onto a monitor.
+fn raise(raw: isize) -> bool {
     let h = hwnd(raw);
     // SAFETY: these calls validate the handle and fail harmlessly on a
     // destroyed window.
@@ -497,6 +505,167 @@ pub fn bring_to_front(raw: isize) -> bool {
         }
         focused
     }
+}
+
+/// How much of a window's top edge must lie on a monitor's work area for it
+/// to count as reachable: enough of the title bar to grab and drag it.
+const GRIP_WIDTH: i32 = 64;
+const GRIP_HEIGHT: i32 = 32;
+
+/// Moves window `raw` onto the primary monitor when its top edge lies on no
+/// connected monitor, as after undocking a laptop: centered, and shrunk to
+/// the work area if larger. A maximized or minimized window gets its restored
+/// position corrected, so it maximizes and restores onto a monitor too. The
+/// window is not shown, raised or activated. Does nothing when the window is
+/// reachable, is gone, or the monitors cannot be read.
+fn onto_a_monitor(raw: isize) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsZoomed, SWP_NOZORDER,
+        SetWindowPlacement, WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
+    };
+    let h = hwnd(raw);
+    let areas = work_areas();
+    // SAFETY: plain call; the monitor handle needs no release.
+    let primary = unsafe {
+        MonitorFromPoint(
+            windows::Win32::Foundation::POINT { x: 0, y: 0 },
+            MONITOR_DEFAULTTOPRIMARY,
+        )
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` is sized for MONITORINFO.
+    if areas.is_empty() || !unsafe { GetMonitorInfoW(primary, &mut info) }.as_bool() {
+        return;
+    }
+    // SAFETY: these calls validate the handle and fail harmlessly on a
+    // destroyed window; every structure is writable and sized.
+    unsafe {
+        if IsZoomed(h).as_bool() || IsIconic(h).as_bool() {
+            let mut placement = WINDOWPLACEMENT {
+                length: size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
+            if GetWindowPlacement(h, &mut placement).is_err() {
+                return;
+            }
+            // The restored position is in workspace coordinates (relative to
+            // the primary work area), except for a tool window.
+            let (dx, dy) = if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+                (0, 0)
+            } else {
+                (
+                    info.rcWork.left - info.rcMonitor.left,
+                    info.rcWork.top - info.rcMonitor.top,
+                )
+            };
+            let normal = shifted(placement.rcNormalPosition, dx, dy);
+            if let Some(to) = reachable_place(normal, &areas, info.rcWork) {
+                placement.rcNormalPosition = shifted(to, -dx, -dy);
+                let _ = SetWindowPlacement(h, &placement);
+            }
+        } else {
+            let mut rect = RECT::default();
+            if GetWindowRect(h, &mut rect).is_err() {
+                return;
+            }
+            if let Some(to) = reachable_place(rect, &areas, info.rcWork) {
+                let _ = SetWindowPos(
+                    h,
+                    None,
+                    to.left,
+                    to.top,
+                    to.right - to.left,
+                    to.bottom - to.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
+}
+
+/// The work areas of the connected monitors.
+fn work_areas() -> Vec<windows::Win32::Foundation::RECT> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    };
+    unsafe extern "system" fn collect(
+        monitor: HMONITOR,
+        _: HDC,
+        _: *mut RECT,
+        areas: LPARAM,
+    ) -> BOOL {
+        let mut info = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `info` is sized for MONITORINFO; `areas` is the vector
+        // `work_areas` lends for the duration of the enumeration.
+        unsafe {
+            if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                (*(areas.0 as *mut Vec<RECT>)).push(info.rcWork);
+            }
+        }
+        true.into()
+    }
+    let mut areas = Vec::new();
+    // SAFETY: `collect` only borrows `areas` behind the pointer and runs
+    // synchronously for the duration of the call.
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&raw mut areas as isize));
+    }
+    areas
+}
+
+fn shifted(
+    rect: windows::Win32::Foundation::RECT,
+    dx: i32,
+    dy: i32,
+) -> windows::Win32::Foundation::RECT {
+    windows::Win32::Foundation::RECT {
+        left: rect.left + dx,
+        top: rect.top + dy,
+        right: rect.right + dx,
+        bottom: rect.bottom + dy,
+    }
+}
+
+/// Where a window with rectangle `window` must go to be reachable: `None`
+/// when enough of its top edge lies on one of the `work_areas` to grab it;
+/// otherwise centered on the `primary` work area and shrunk to fit it.
+fn reachable_place(
+    window: windows::Win32::Foundation::RECT,
+    work_areas: &[windows::Win32::Foundation::RECT],
+    primary: windows::Win32::Foundation::RECT,
+) -> Option<windows::Win32::Foundation::RECT> {
+    let width = (window.right - window.left).max(1);
+    let height = (window.bottom - window.top).max(1);
+    let grip_bottom = window.top + height.min(GRIP_HEIGHT);
+    let reachable = work_areas.iter().any(|area| {
+        let across = window.right.min(area.right) - window.left.max(area.left);
+        let down = grip_bottom.min(area.bottom) - window.top.max(area.top);
+        across >= width.min(GRIP_WIDTH) && down > 0
+    });
+    if reachable {
+        return None;
+    }
+    let width = width.min(primary.right - primary.left);
+    let height = height.min(primary.bottom - primary.top);
+    let left = primary.left + (primary.right - primary.left - width) / 2;
+    let top = primary.top + (primary.bottom - primary.top - height) / 2;
+    Some(windows::Win32::Foundation::RECT {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    })
 }
 
 /// Whether the window stays above other windows.
@@ -877,8 +1046,9 @@ mod tests {
         // Our own windows are not "another instance".
         assert_eq!(find_other("wtm-test"), None);
         assert_eq!(find_other("no window has this title 0x5f3a"), None);
-        // The focus may be refused (no interactive desktop on CI).
-        let _ = bring_to_front(raw);
+        // The focus may be refused (no interactive desktop on CI). `raise`
+        // leaves the window off-screen, where `bring_to_front` would move it.
+        let _ = raise(raw);
         assert!(is_visible(raw));
         release_topmost(raw);
         // Test binaries carry no icon resource.
@@ -890,5 +1060,169 @@ mod tests {
         // A destroyed window is ignored.
         assert!(!bring_to_front(raw));
         assert!(!is_visible(raw));
+    }
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> windows::Win32::Foundation::RECT {
+        windows::Win32::Foundation::RECT {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    #[test]
+    fn a_window_on_a_gone_monitor_moves_onto_the_primary_one() {
+        // A laptop screen with a taskbar, and an external monitor to its right.
+        let laptop = rect(0, 0, 1920, 1040);
+        let external = rect(1920, 0, 4480, 1440);
+        let both = [laptop, external];
+        // On either monitor, or straddling them: left where it is.
+        assert_eq!(
+            reachable_place(rect(100, 100, 900, 700), &both, laptop),
+            None
+        );
+        assert_eq!(
+            reachable_place(rect(2500, 200, 3500, 900), &both, laptop),
+            None
+        );
+        assert_eq!(
+            reachable_place(rect(1800, 100, 2600, 700), &both, laptop),
+            None
+        );
+        // Mostly off-screen with enough of the title bar to grab: left too.
+        assert_eq!(
+            reachable_place(rect(-700, -10, 100, 590), &both, laptop),
+            None
+        );
+        // The external monitor unplugged: centered on the laptop screen.
+        assert_eq!(
+            reachable_place(rect(2500, 200, 3500, 900), &[laptop], laptop),
+            Some(rect(460, 170, 1460, 870))
+        );
+        // Only a sliver of the title bar, or only the bottom, on a monitor.
+        assert!(reachable_place(rect(-790, 100, 10, 700), &[laptop], laptop).is_some());
+        assert!(reachable_place(rect(100, -580, 900, 20), &[laptop], laptop).is_some());
+        // Larger than the work area left: shrunk to it.
+        assert_eq!(
+            reachable_place(rect(1920, 0, 4480, 1440), &[laptop], laptop),
+            Some(laptop)
+        );
+        // A primary monitor that does not start at the origin.
+        let left_primary = rect(-1280, 0, 0, 984);
+        assert_eq!(
+            reachable_place(rect(5000, 5000, 5400, 5300), &[left_primary], left_primary),
+            Some(rect(-840, 342, -440, 642))
+        );
+    }
+
+    #[test]
+    fn a_hidden_window_off_every_monitor_is_moved_without_being_shown() {
+        // SAFETY: a predefined class; the window is destroyed below.
+        let h = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("wtm-monitor-test"),
+                WS_OVERLAPPEDWINDOW,
+                -32000,
+                -32000,
+                200,
+                150,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let raw = h.0 as isize;
+        onto_a_monitor(raw);
+        let mut moved = windows::Win32::Foundation::RECT::default();
+        // SAFETY: created above; `moved` is writable.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(h, &mut moved).unwrap() };
+        assert!(!is_visible(raw));
+        let areas = work_areas();
+        if !areas.is_empty() {
+            assert!(
+                areas.iter().any(|a| moved.left >= a.left
+                    && moved.top >= a.top
+                    && moved.right <= a.right
+                    && moved.bottom <= a.bottom),
+                "{moved:?} on none of {areas:?}"
+            );
+            // Once reachable, it is left where it is.
+            onto_a_monitor(raw);
+            let mut again = windows::Win32::Foundation::RECT::default();
+            // SAFETY: as above.
+            unsafe {
+                windows::Win32::UI::WindowsAndMessaging::GetWindowRect(h, &mut again).unwrap()
+            };
+            assert_eq!(again, moved);
+        }
+        // SAFETY: created above.
+        unsafe { DestroyWindow(h).unwrap() };
+        // A destroyed window is ignored.
+        onto_a_monitor(raw);
+    }
+
+    #[test]
+    fn a_minimized_window_restores_onto_a_monitor() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowPlacement, SW_SHOWMINNOACTIVE, WINDOWPLACEMENT,
+        };
+        // Minimized without activation: only a taskbar button, like the
+        // minimized-window test above.
+        // SAFETY: a predefined class; the window is destroyed below.
+        let h = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("wtm-monitor-test"),
+                WS_OVERLAPPEDWINDOW,
+                -32000,
+                -32000,
+                200,
+                150,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let raw = h.0 as isize;
+        // SAFETY: created above.
+        unsafe {
+            let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+        }
+        assert!(is_minimized(raw));
+        onto_a_monitor(raw);
+        assert!(is_minimized(raw));
+        let mut placement = WINDOWPLACEMENT {
+            length: size_of::<WINDOWPLACEMENT>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: created above; `placement` is sized.
+        unsafe { GetWindowPlacement(h, &mut placement).unwrap() };
+        let areas = work_areas();
+        if !areas.is_empty() {
+            // Workspace coordinates differ from screen ones by at most the
+            // taskbar; the restored position is no longer near -32000.
+            let normal = placement.rcNormalPosition;
+            assert_eq!(
+                (normal.right - normal.left, normal.bottom - normal.top),
+                (200, 150)
+            );
+            assert!(
+                areas.iter().any(|a| normal.left >= a.left - 200
+                    && normal.top >= a.top - 200
+                    && normal.right <= a.right
+                    && normal.bottom <= a.bottom),
+                "{normal:?} near none of {areas:?}"
+            );
+        }
+        // SAFETY: created above.
+        unsafe { DestroyWindow(h).unwrap() };
     }
 }

@@ -118,6 +118,12 @@ are retained. Non-finite dimensions use the default 1240×780 size. During a
 zero-size native creation or minimization frame, page layout waits for a usable
 client area while visibility and close handling continue normally.
 
+Whenever the window is shown again (tray, a second start, the global shortcut,
+an alert), a window whose title bar no longer lies on a connected monitor, as
+after undocking, is first centered on the primary monitor's work area and
+shrunk to fit it; a maximized or minimized window has its restored position
+moved the same way.
+
 Pages open directly into their controls and content. Settings tabs, cards and
 the configuration editor span the available workspace width. Sampling age and
 the process Inspector menu are available in the footer. Focused performance pages
