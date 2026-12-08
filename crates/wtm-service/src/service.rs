@@ -11,7 +11,9 @@ use windows_service::service::{
     ServiceErrorControl, ServiceExitCode, ServiceFailureActions, ServiceFailureResetPeriod,
     ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
 };
-use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
+use windows_service::service_control_handler::{
+    self, ServiceControlHandlerResult, ServiceStatusHandle,
+};
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
@@ -40,6 +42,14 @@ pub fn dispatch() -> anyhow::Result<()> {
 const DATA_DIR_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)";
 
 fn service_main(_args: Vec<OsString>) {
+    // The SCM waits about 30 seconds for a starting service to report back:
+    // register and say "starting" first, so the folder checks below (which
+    // walk the whole data folder) do not run against that limit.
+    let (tx, rx) = mpsc::channel();
+    let Ok(handle) = register(tx.clone()) else {
+        return;
+    };
+    let _ = handle.set_service_status(status(ServiceState::StartPending));
     let data_dir = engine::default_data_dir();
     // A folder a standard user made before installation (with a config or
     // bot token of theirs in it, or a link elsewhere) is set aside first.
@@ -55,9 +65,13 @@ fn service_main(_args: Vec<OsString>) {
         Ok(Secured::Replaced(aside)) => Some(aside),
         // Its config would decide, as SYSTEM, what is ended or blocked: the
         // service does not run on a folder it could not make its own (and
-        // writes no log into it).
+        // writes no log into it). Windows records the code in the System
+        // event log (event 7024).
         Ok(Secured::Contested) | Err(_) => {
-            refuse_to_start(DATA_DIR_NOT_SECURED);
+            let _ = handle.set_service_status(ServiceStatus {
+                exit_code: ServiceExitCode::ServiceSpecific(DATA_DIR_NOT_SECURED),
+                ..status(ServiceState::Stopped)
+            });
             return;
         }
     };
@@ -69,7 +83,7 @@ fn service_main(_args: Vec<OsString>) {
             "the data directory was not RustWTM's alone and was set aside; a new one was made"
         );
     }
-    if let Err(e) = run_service(&paths) {
+    if let Err(e) = run_service(&handle, &paths, tx, &rx) {
         error!(error = %e, "service failed");
     }
 }
@@ -77,16 +91,11 @@ fn service_main(_args: Vec<OsString>) {
 /// Service-specific exit code: the data folder could not be made RustWTM's.
 const DATA_DIR_NOT_SECURED: u32 = 1;
 
-/// Reports to the SCM that the service stopped at once with `code`, which
-/// Windows records in the System event log (event 7024).
-fn refuse_to_start(code: u32) {
-    let handler = |_| ServiceControlHandlerResult::NoError;
-    if let Ok(handle) = service_control_handler::register(SERVICE_NAME, handler) {
-        let _ = handle.set_service_status(ServiceStatus {
-            exit_code: ServiceExitCode::ServiceSpecific(code),
-            ..status(ServiceState::Stopped)
-        });
-    }
+/// Registers the control handler; stop and shutdown are sent on `stop`.
+/// Fails outside the service dispatcher.
+fn register(stop: Sender<EngineMsg>) -> anyhow::Result<ServiceStatusHandle> {
+    let handler = move |control| on_control(control, &stop);
+    Ok(service_control_handler::register(SERVICE_NAME, handler)?)
 }
 
 fn status(state: ServiceState) -> ServiceStatus {
@@ -117,14 +126,15 @@ fn on_control(control: ServiceControl, stop: &Sender<EngineMsg>) -> ServiceContr
     }
 }
 
-fn run_service(paths: &Paths) -> anyhow::Result<()> {
-    let (tx, rx) = mpsc::channel();
-    let stop_tx = tx.clone();
-    let handler = move |control| on_control(control, &stop_tx);
-    let handle = service_control_handler::register(SERVICE_NAME, handler)?;
+fn run_service(
+    handle: &ServiceStatusHandle,
+    paths: &Paths,
+    tx: Sender<EngineMsg>,
+    rx: &mpsc::Receiver<EngineMsg>,
+) -> anyhow::Result<()> {
     handle.set_service_status(status(ServiceState::Running))?;
 
-    let result = engine::run(paths, tx, &rx);
+    let result = engine::run(paths, tx, rx);
 
     handle.set_service_status(status(ServiceState::Stopped))?;
     result
@@ -438,17 +448,22 @@ mod tests {
 
     #[test]
     fn running_as_a_service_needs_the_scm() {
-        let dir = std::env::temp_dir().join(format!("wtm-svc-test-{}", std::process::id()));
-        let paths = Paths {
-            pipe: format!(r"\\.\pipe\wtm-svc-test-{}", std::process::id()),
-            ..Paths::under(&dir)
-        };
         // Registering the control handler fails outside the dispatcher;
         // run on a thread so a surprise cannot hang the test run.
         let (done, result) = mpsc::channel();
-        std::thread::spawn(move || done.send(run_service(&paths).is_err()));
+        std::thread::spawn(move || {
+            let (tx, _rx) = mpsc::channel();
+            done.send(register(tx).is_err())
+        });
         assert_eq!(result.recv_timeout(Duration::from_secs(30)), Ok(true));
-        assert!(!dir.exists(), "the engine never started");
+    }
+
+    #[test]
+    fn status_accepts_nothing_while_starting() {
+        let starting = status(ServiceState::StartPending);
+        assert!(starting.controls_accepted.is_empty());
+        assert_eq!(starting.exit_code, ServiceExitCode::Win32(0));
+        assert!(starting.wait_hint > Duration::ZERO);
     }
 
     #[test]

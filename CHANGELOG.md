@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Service start no longer waits on the data folder check**: The service
+  now tells Windows it is starting before it checks and secures its data
+  folder, instead of after. A slow check on a large folder could otherwise
+  run into Windows' 30-second start limit, which makes an installation roll
+  back with error 1920.
+
+
 ## [0.41.5] - 2026-12-08
 
 [Release scope and validation](docs/0.41.5-review.md)
