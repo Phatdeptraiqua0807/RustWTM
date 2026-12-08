@@ -515,17 +515,20 @@ const GRIP_HEIGHT: i32 = 32;
 /// Moves window `raw` onto the primary monitor when its top edge lies on no
 /// connected monitor, as after undocking a laptop: centered, and shrunk to
 /// the work area if larger. A maximized or minimized window gets its restored
-/// position corrected, so it maximizes and restores onto a monitor too. The
-/// window is not shown, raised or activated. Does nothing when the window is
-/// reachable, is gone, or the monitors cannot be read.
+/// position corrected, so it restores onto a monitor too, and a maximized one
+/// still on a gone monitor is maximized again onto the primary one. A normal
+/// window is moved without being shown or activated; a maximized or minimized
+/// one may be shown, as `bring_to_front` does next anyway. Does nothing when
+/// the window is reachable, is gone, or the monitors cannot be read.
 fn onto_a_monitor(raw: isize) {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsZoomed, SWP_NOZORDER,
-        SetWindowPlacement, WINDOWPLACEMENT, WS_EX_TOOLWINDOW,
+        GWL_EXSTYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsZoomed, SW_MAXIMIZE,
+        SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SWP_NOZORDER, SetWindowPlacement, WINDOWPLACEMENT,
+        WS_EX_TOOLWINDOW,
     };
     let h = hwnd(raw);
     let areas = work_areas();
@@ -547,7 +550,8 @@ fn onto_a_monitor(raw: isize) {
     // SAFETY: these calls validate the handle and fail harmlessly on a
     // destroyed window; every structure is writable and sized.
     unsafe {
-        if IsZoomed(h).as_bool() || IsIconic(h).as_bool() {
+        let zoomed = IsZoomed(h).as_bool();
+        if zoomed || IsIconic(h).as_bool() {
             let mut placement = WINDOWPLACEMENT {
                 length: size_of::<WINDOWPLACEMENT>() as u32,
                 ..Default::default()
@@ -566,7 +570,30 @@ fn onto_a_monitor(raw: isize) {
                 )
             };
             let normal = shifted(placement.rcNormalPosition, dx, dy);
-            if let Some(to) = reachable_place(normal, &areas, info.rcWork) {
+            let moved = reachable_place(normal, &areas, info.rcWork);
+            let mut current = RECT::default();
+            let lost = zoomed
+                && GetWindowRect(h, &mut current).is_ok()
+                && reachable_place(current, &areas, info.rcWork).is_some();
+            if lost {
+                // Changing only the restored position leaves the maximized
+                // rectangle where it is: restore there, then maximize again
+                // onto that position's monitor. The maximized position
+                // Windows records is relative to the monitor, except where
+                // the maximized window was moved; then it maximizes at the
+                // monitor's corner.
+                placement.rcNormalPosition = shifted(moved.unwrap_or(normal), -dx, -dy);
+                placement.showCmd = SW_SHOWNORMAL.0 as u32;
+                let _ = SetWindowPlacement(h, &placement);
+                let _ = ShowWindow(h, SW_MAXIMIZE);
+                if GetWindowRect(h, &mut current).is_ok()
+                    && reachable_place(current, &areas, info.rcWork).is_some()
+                {
+                    placement.ptMaxPosition = windows::Win32::Foundation::POINT { x: 0, y: 0 };
+                    placement.showCmd = SW_SHOWMAXIMIZED.0 as u32;
+                    let _ = SetWindowPlacement(h, &placement);
+                }
+            } else if let Some(to) = moved {
                 placement.rcNormalPosition = shifted(to, -dx, -dy);
                 let _ = SetWindowPlacement(h, &placement);
             }
@@ -1220,6 +1247,98 @@ mod tests {
                     && normal.right <= a.right
                     && normal.bottom <= a.bottom),
                 "{normal:?} near none of {areas:?}"
+            );
+        }
+        // SAFETY: created above.
+        unsafe { DestroyWindow(h).unwrap() };
+    }
+
+    #[test]
+    fn a_maximized_window_on_a_gone_monitor_is_maximized_onto_a_connected_one() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowRect, IsZoomed, MINMAXINFO, SW_MAXIMIZE, SWP_NOSIZE, SWP_NOZORDER,
+            WM_GETMINMAXINFO, WS_MAXIMIZE,
+        };
+        // Maximized to 10x10 pixels, so the test fills no screen.
+        unsafe extern "system" fn tiny(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            if msg == WM_GETMINMAXINFO {
+                // SAFETY: the system passes a writable MINMAXINFO.
+                unsafe {
+                    let info = &mut *(l.0 as *mut MINMAXINFO);
+                    info.ptMaxSize.x = 10;
+                    info.ptMaxSize.y = 10;
+                    info.ptMaxTrackSize = info.ptMaxSize;
+                }
+                return LRESULT(0);
+            }
+            // SAFETY: default handling of a message for our own window.
+            unsafe { DefWindowProcW(h, msg, w, l) }
+        }
+        // SAFETY: a class with a static name and procedure; the window is
+        // destroyed below.
+        let h = unsafe {
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(tiny),
+                lpszClassName: w!("wtm-tiny-maximized-test"),
+                ..Default::default()
+            };
+            RegisterClassW(&class);
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("wtm-tiny-maximized-test"),
+                w!("wtm-monitor-test"),
+                WS_OVERLAPPEDWINDOW | WS_MAXIMIZE,
+                -32000,
+                -32000,
+                200,
+                150,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let raw = h.0 as isize;
+        let rect = || {
+            let mut r = windows::Win32::Foundation::RECT::default();
+            // SAFETY: created above; `r` is writable.
+            unsafe { GetWindowRect(h, &mut r).unwrap() };
+            r
+        };
+        // SAFETY: created above. Maximized and hidden as in the tray, then
+        // moved off every monitor. Moving a maximized window also makes
+        // Windows maximize it there from then on, which restoring and
+        // maximizing again alone does not undo.
+        unsafe {
+            if !IsZoomed(h).as_bool() {
+                let _ = ShowWindow(h, SW_MAXIMIZE);
+            }
+            let _ = ShowWindow(h, SW_HIDE);
+            let _ = SetWindowPos(
+                h,
+                None,
+                20000,
+                20000,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            assert!(IsZoomed(h).as_bool());
+        }
+        assert_eq!((rect().left, rect().top), (20000, 20000));
+        onto_a_monitor(raw);
+        let areas = work_areas();
+        if !areas.is_empty() {
+            let r = rect();
+            // SAFETY: created above.
+            assert!(unsafe { IsZoomed(h) }.as_bool());
+            assert!(
+                areas.iter().any(|a| r.left < a.right
+                    && r.right > a.left
+                    && r.top < a.bottom
+                    && r.bottom > a.top),
+                "{r:?} on none of {areas:?}"
             );
         }
         // SAFETY: created above.

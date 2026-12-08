@@ -22,8 +22,9 @@ All notable changes to this project are documented here. The format follows
   start, the global shortcut or an alert brought it back where it was, on a
   monitor that was gone, until RustWTM was restarted. When too little of its
   title bar lies on a connected monitor to grab it, the window is now moved to
-  the middle of the primary monitor first, shrunk to fit if larger; a
-  maximized or minimized window gets its restored position moved too (#7).
+  the middle of the primary monitor first, shrunk to fit if larger. A
+  maximized window is maximized again on the primary monitor, and a minimized
+  or maximized one restores to the moved position (#7).
 
 ## [0.41.4] - 2026-12-05
 
