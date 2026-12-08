@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Sidebar Mica effect**: On Windows 11 22H2 and newer, Settings (Appearance)
+  now offers an opt-in toggle (off by default) to apply the documented native
+  Mica backdrop (`DWMWA_SYSTEMBACKDROP_TYPE`) to the left navigation sidebar
+  after restarting RustWTM. The toggle is hidden on unsupported Windows
+  versions and solid surfaces are preserved in OLED mode.
+
 ### Fixed
 
 - **Service start no longer waits on the data folder check**: The service
@@ -13,7 +21,6 @@ All notable changes to this project are documented here. The format follows
   folder, instead of after. A slow check on a large folder could otherwise
   run into Windows' 30-second start limit, which makes an installation roll
   back with error 1920.
-
 
 ## [0.41.5] - 2026-12-08
 
