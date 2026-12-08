@@ -2196,5 +2196,8 @@
   "Custom color": "Aangepaste kleur",
   "Accent color": "Accentkleur",
   "Choose a highlight color for controls and selections": "Kies een accentkleur voor besturingselementen en selecties",
-  "Windows accent": "Windows-accent"
+  "Windows accent": "Windows-accent",
+  "Sidebar Mica effect": "Mica-effect zijbalk",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "Pas een subtiele Windows 11 Mica-achtergrond toe op de linker navigatiebalk",
+  "Restart RustWTM for the Mica window change to take effect.": "Start RustWTM opnieuw op om de Mica-vensterwijziging toe te passen."
 }

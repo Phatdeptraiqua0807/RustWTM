@@ -2196,5 +2196,8 @@
   "Custom color": "అనుకూల రంగు",
   "Accent color": "యాక్సెంట్ రంగు",
   "Choose a highlight color for controls and selections": "నియంత్రణలు మరియు ఎంపికల కోసం హైలైట్ రంగును ఎంచుకోండి",
-  "Windows accent": "Windows యాక్సెంట్"
+  "Windows accent": "Windows యాక్సెంట్",
+  "Sidebar Mica effect": "సైడ్‌బార్ మైకా ప్రభావం",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "ఎడమ నావిగేషన్ సైడ్‌బార్‌కు సున్నితమైన Windows 11 మైకా నేపథ్యాన్ని వర్తింపజేయండి",
+  "Restart RustWTM for the Mica window change to take effect.": "Mica విండో మార్పు అమలు కావడానికి RustWTMని పునఃప్రారంభించండి."
 }

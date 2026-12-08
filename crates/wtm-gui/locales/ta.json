@@ -2196,5 +2196,8 @@
   "Custom color": "தனிப்பயன் நிறம்",
   "Accent color": "அழுத்த நிறம்",
   "Choose a highlight color for controls and selections": "கட்டுப்பாடுகள் மற்றும் தேர்வுகளுக்கான முன்னிலை நிறத்தைத் தேர்ந்தெடுக்கவும்",
-  "Windows accent": "Windows அழுத்த நிறம்"
+  "Windows accent": "Windows அழுத்த நிறம்",
+  "Sidebar Mica effect": "பக்கப்பட்டி மைக்கா விளைவு",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "இடது வழிசெலுத்தல் பக்கப்பட்டியில் மென்மையான Windows 11 மைக்கா பின்னணியைப் பயன்படுத்து",
+  "Restart RustWTM for the Mica window change to take effect.": "Mica சாளர மாற்றம் நடைமுறைக்கு வர RustWTM-ஐ மறுதொடக்கம் செய்யவும்."
 }

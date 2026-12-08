@@ -2196,5 +2196,8 @@
   "Custom color": "自定义颜色",
   "Accent color": "强调色",
   "Choose a highlight color for controls and selections": "为控件和选中项选择高亮颜色",
-  "Windows accent": "Windows 主题色"
+  "Windows accent": "Windows 主题色",
+  "Sidebar Mica effect": "侧边栏云母效果",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "为左侧导航栏应用柔和的 Windows 11 云母背景",
+  "Restart RustWTM for the Mica window change to take effect.": "重启 RustWTM 以使 Mica 窗口更改生效。"
 }

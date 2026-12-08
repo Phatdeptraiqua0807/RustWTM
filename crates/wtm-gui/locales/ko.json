@@ -2196,5 +2196,8 @@
   "Custom color": "사용자 지정 색",
   "Accent color": "강조 색",
   "Choose a highlight color for controls and selections": "컨트롤과 선택 항목의 강조 색을 선택합니다",
-  "Windows accent": "Windows 강조 색"
+  "Windows accent": "Windows 강조 색",
+  "Sidebar Mica effect": "사이드바 마이카 효과",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "왼쪽 탐색 사이드바에 은은한 Windows 11 마이카 배경을 적용합니다",
+  "Restart RustWTM for the Mica window change to take effect.": "Mica 창 변경 사항을 적용하려면 RustWTM을 다시 시작하세요."
 }

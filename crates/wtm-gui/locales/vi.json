@@ -2196,5 +2196,8 @@
   "Custom color": "Màu tùy chỉnh",
   "Accent color": "Màu nhấn",
   "Choose a highlight color for controls and selections": "Chọn màu nổi bật cho điều khiển và vùng chọn",
-  "Windows accent": "Màu nhấn Windows"
+  "Windows accent": "Màu nhấn Windows",
+  "Sidebar Mica effect": "Hiệu ứng Mica thanh bên",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "Áp dụng nền Windows 11 Mica tinh tế cho thanh điều hướng bên trái",
+  "Restart RustWTM for the Mica window change to take effect.": "Khởi động lại RustWTM để thay đổi cửa sổ Mica có hiệu lực."
 }

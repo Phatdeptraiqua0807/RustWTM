@@ -2196,5 +2196,8 @@
   "Custom color": "Pasadyang kulay",
   "Accent color": "Kulay ng accent",
   "Choose a highlight color for controls and selections": "Pumili ng kulay ng highlight para sa mga kontrol at pinili",
-  "Windows accent": "Accent ng Windows"
+  "Windows accent": "Accent ng Windows",
+  "Sidebar Mica effect": "Mica effect sa sidebar",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "Maglapat ng banayad na Windows 11 Mica backdrop sa kaliwang navigation sidebar",
+  "Restart RustWTM for the Mica window change to take effect.": "I-restart ang RustWTM upang magkabisa ang pagbabago sa Mica window."
 }

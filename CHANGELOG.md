@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
   option that follows the active Windows system accent color and updates
   automatically on `WM_DWMCOLORIZATIONCOLORCHANGED` / `WM_SETTINGCHANGE` or
   when the window regains focus.
+- **Sidebar Mica effect**: On Windows 11 22H2 and newer, Settings (Appearance)
+  now offers an opt-in toggle (off by default) to apply the documented native
+  Mica backdrop (`DWMWA_SYSTEMBACKDROP_TYPE`) to the left navigation sidebar
+  after restarting RustWTM. The toggle is hidden on unsupported Windows
+  versions and solid surfaces are preserved in OLED mode.
 
 ### Changed
 

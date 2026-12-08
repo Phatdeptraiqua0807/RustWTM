@@ -2196,5 +2196,8 @@
   "Custom color": "Colore personalizzato",
   "Accent color": "Colore principale",
   "Choose a highlight color for controls and selections": "Scegli un colore di evidenziazione per controlli e selezioni",
-  "Windows accent": "Colore Windows"
+  "Windows accent": "Colore Windows",
+  "Sidebar Mica effect": "Effetto Mica barra laterale",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "Applica un leggero sfondo Windows 11 Mica alla barra di navigazione sinistra",
+  "Restart RustWTM for the Mica window change to take effect.": "Riavvia RustWTM affinché la modifica della finestra Mica abbia effetto."
 }

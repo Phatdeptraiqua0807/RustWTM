@@ -2196,5 +2196,8 @@
   "Custom color": "सानुकूल रंग",
   "Accent color": "अ‍ॅक्सेंट रंग",
   "Choose a highlight color for controls and selections": "नियंत्रणे आणि निवडीसाठी हायलाइट रंग निवडा",
-  "Windows accent": "Windows अ‍ॅक्सेंट"
+  "Windows accent": "Windows अ‍ॅक्सेंट",
+  "Sidebar Mica effect": "साइडबार मायका प्रभाव",
+  "Apply a subtle Windows 11 Mica backdrop to the left navigation sidebar": "डाव्या नेव्हिगेशन साइडबारवर सूक्ष्म Windows 11 मायका पार्श्वभूमी लागू करा",
+  "Restart RustWTM for the Mica window change to take effect.": "Mica विंडो बदल लागू होण्यासाठी RustWTM पुन्हा सुरू करा."
 }
