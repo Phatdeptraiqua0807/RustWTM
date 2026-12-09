@@ -1,0 +1,154 @@
+name: Windows Fast Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build & publish Windows app
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      ASSET: rustwtm-x86_64-pc-windows-msvc.zip
+      # Fast Windows release build: overrides Cargo.toml's single-threaded fat LTO
+      # without touching Cargo.toml, cutting build time from ~20 min to ~2-4 min.
+      CARGO_PROFILE_RELEASE_LTO: 'off'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: '2'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-x64-fast-release
+          cache-on-failure: true
+
+      - name: Cache NuGet & WiX tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.wix
+          key: windows-dotnet-wix-${{ hashFiles('hardware/Wtm.Hardware/packages.lock.json', 'dotnet-tools.json') }}
+          restore-keys: |
+            windows-dotnet-wix-
+
+      - name: Build Windows release binaries
+        run: cargo build --release --workspace --target x86_64-pc-windows-msvc
+
+      - name: Build hardware provider
+        shell: pwsh
+        run: scripts/build-hardware.ps1 -OutputDir target/x86_64-pc-windows-msvc/release/hardware
+
+      - name: Package portable ZIP and standalone EXE
+        shell: pwsh
+        run: |
+          $binDir = "target/x86_64-pc-windows-msvc/release"
+          $stage = New-Item -ItemType Directory -Path dist/rustwtm -Force
+          Copy-Item "$binDir/rustwtm.exe", "$binDir/wtm.exe", "$binDir/wtm-service.exe" $stage
+          Copy-Item "$binDir/rustwtm.exe" "dist/rustwtm.exe"
+          Copy-Item "$binDir/hardware" $stage -Recurse
+          Copy-Item docs $stage -Recurse
+          New-Item -ItemType Directory -Path "$stage/assets" -Force | Out-Null
+          Copy-Item assets/logo.svg "$stage/assets"
+          Copy-Item scripts/install.ps1, scripts/uninstall.ps1, README.md, LICENSE, CHANGELOG.md $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$env:ASSET" -CompressionLevel Fastest -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$env:ASSET").Hash.ToLowerInvariant()
+          Set-Content -Path "dist/$env:ASSET.sha256" -Value "$hash  $env:ASSET" -NoNewline
+
+      - name: Build Windows MSI
+        shell: pwsh
+        run: |
+          dotnet tool restore
+          dotnet wix extension add WixToolset.Util.wixext/5.0.2
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+          $msi = "RustWTM-$version-x64.msi"
+          dotnet wix build installer/RustWTM.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=$version -d BinDir=target/x86_64-pc-windows-msvc/release -o "dist/$msi"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$msi").Hash.ToLowerInvariant()
+          Set-Content -Path "dist/$msi.sha256" -Value "$hash  $msi" -NoNewline
+
+      - name: Upload app artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: rustwtm-app
+          retention-days: 14
+          path: |
+            dist/rustwtm.exe
+            dist/${{ env.ASSET }}
+            dist/${{ env.ASSET }}.sha256
+            dist/*.msi
+            dist/*.msi.sha256
+          if-no-files-found: error
+
+      - name: Update dev-build tag
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          git tag -f dev-build "${{ github.sha }}"
+          git push -f origin refs/tags/dev-build
+
+      - name: Publish rolling pre-release
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          tag_name: dev-build
+          name: "Dev Build (${{ github.sha }})"
+          body: |
+            Automated Windows x64 build from commit `${{ github.sha }}` on `${{ github.ref_name }}`.
+
+            Uploaded immediately after the `build` job so you can download and test `rustwtm.exe`, the portable ZIP, or the MSI installer while tests run.
+          prerelease: true
+          make_latest: false
+          files: |
+            dist/rustwtm.exe
+            dist/${{ env.ASSET }}
+            dist/${{ env.ASSET }}.sha256
+            dist/*.msi
+            dist/*.msi.sha256
+
+  test:
+    name: Test Windows app
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-x64-test
+          cache-on-failure: true
+
+      - name: Test
+        timeout-minutes: 30
+        run: cargo test --workspace
+        env:
+          RUSTWTM_SCM_TESTS: '1'
+          RUSTWTM_ALLOW_ANY_INSTALL_DIR: '1'
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Format
+        run: cargo fmt --all -- --check
