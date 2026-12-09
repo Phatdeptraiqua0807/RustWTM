@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Pinned Settings entry**: The Settings button now stays anchored at the
+  bottom-left corner of the navigation sidebar instead of scrolling out of
+  view with the rest of the navigation list, in both expanded and icon-only
+  layouts.
+
 ### Fixed
 
 - **Service start no longer waits on the data folder check**: The service
@@ -13,7 +20,6 @@ All notable changes to this project are documented here. The format follows
   folder, instead of after. A slow check on a large folder could otherwise
   run into Windows' 30-second start limit, which makes an installation roll
   back with error 1920.
-
 
 ## [0.41.5] - 2026-12-08
 
