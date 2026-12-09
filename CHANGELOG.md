@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Accent color presets and custom color picker**: Settings (Appearance and
+  Window) now let you choose from curated accent color presets or pick a
+  custom RGB color for UI highlights, selection and focus while keeping status
+  colors fixed and enforcing 4.5:1 text contrast across Light, Dark and OLED
+  themes.
+
 ### Changed
 
 - **Pinned Settings entry**: The Settings button now stays anchored at the
